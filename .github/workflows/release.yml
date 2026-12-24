@@ -1,0 +1,80 @@
+name: Build, Test & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            artifact: hartii-quaiminer-linux-amd64
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            artifact: hartii-quaiminer-windows-amd64.exe
+          - os: macos-14
+            goos: darwin
+            goarch: arm64
+            artifact: hartii-quaiminer-darwin-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          check-latest: true
+      - name: Run unit & Lock-3 regression tests
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          go test -count=1 ./internal/desktransport ./internal/deskcheck ./internal/frontiercheck ./internal/outbox ./internal/sharecheck ./internal/tui ./internal/passcheck
+          go test -count=1 ./core -run "TestEncodeAndVerifyLock3HeaderData|TestF01"
+          go test -count=1 ./cmd/quai-public-miner
+      - name: Build release binary
+        env:
+          CGO_ENABLED: '1'
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p dist
+          go build -trimpath -buildvcs=false -ldflags="-s -w" -o "dist/${{ matrix.artifact }}" ./cmd/quai-public-miner
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test-and-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt & upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd release-assets
+          chmod +x hartii-quaiminer-linux-amd64 hartii-quaiminer-darwin-arm64 || true
+          sha256sum hartii-quaiminer-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          TAG="${GITHUB_REF#refs/tags/}"
+          if gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "$TAG" hartii-quaiminer-* SHA256SUMS.txt --clobber --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create "$TAG" hartii-quaiminer-* SHA256SUMS.txt --title "$TAG — Hartii Nodeless Lock-3 Quai Miner" --generate-notes --repo "${GITHUB_REPOSITORY}"
+          fi

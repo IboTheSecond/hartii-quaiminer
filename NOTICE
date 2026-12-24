@@ -1,0 +1,14 @@
+Hartii Nodeless Lock-3 Quai Miner (hartii-quaiminer)
+Copyright (C) 2026 Hartii Labs
+
+Licensed under the GNU General Public License v3.0 (see LICENSE).
+
+Provenance & Upstream Attribution:
+- Built upon quai-public-miner (v0.1.0-beta.2, GPL-3.0-only, thecrackofdan/quai-public-miner)
+  and go-quai v0.57.1 (Copyright The go-quai Authors / Dominant Strategies, LGPL-3.0 / GPL-3.0).
+- Retains third-party notices in ./third-party-notices/ (including ISC-licensed btcd/ltcd components
+  and LGPL-3.0 go-ethereum derived packages).
+- Adds Hartii Lock-3 21B/41B WorkObjectHeader.Data routing (0x03 || UnlockDesk v2), fail-closed
+  Cyprus-1 UnlockDesk v2 & 100 QUAI / 30-day SubscriptionPlan verification (internal/passcheck,
+  internal/deskcheck, internal/desktransport, internal/sharecheck, internal/frontiercheck,
+  internal/outbox), cross-platform Windows/macOS/Linux support, and the Hartii Camel TUI (internal/tui).
