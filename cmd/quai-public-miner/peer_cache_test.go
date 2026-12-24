@@ -30,6 +30,9 @@ func cacheFixture(t *testing.T, n int) string {
 func cacheFixturePath(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
 	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
 	}

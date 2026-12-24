@@ -23,7 +23,7 @@ jobs:
             goos: windows
             goarch: amd64
             artifact: hartii-quaiminer-windows-amd64.exe
-          - os: macos-14
+          - os: macos-latest
             goos: darwin
             goarch: arm64
             artifact: hartii-quaiminer-darwin-arm64
