@@ -2,7 +2,7 @@
 
 **Zero-node Quai Cyprus-1 Lock-3 P2P workshare client** with embedded Stratum (`:3333` SHA-256, `:3334` Scrypt, `:3335` KawPoW), fail-closed **`UnlockDesk v2`** & **`100 QUAI / 30 days` on-chain pass** verification, and the **Hartii Camel TUI**.
 
-Built on `go-quai v0.57.1` / `quai-public-miner` (`GPL-3.0-only`, compiled with Go `1.27.5`). Supports **Windows (`amd64`)**, **Linux (`amd64`)**, and **macOS (`arm64`)**.
+Built on `go-quai v0.57.1` / `quai-public-miner` (`GPL-3.0-only`). CI tests **Windows (`amd64`)**, **Linux (`amd64`)**, and **macOS (`arm64`)** with Go 1.26.
 
 ---
 
@@ -34,7 +34,7 @@ Every Cyprus-1 Quai payout address mining through `hartii-quaiminer` requires an
 
 ## Step 2 — Pre-Flight Verification & Start Mining
 
-Download the binary for your OS from **[Releases (`v1.0.0`)](https://github.com/IboTheSecond/hartii-quaiminer/releases/tag/v1.0.0)** and verify `SHA256SUMS.txt`.
+The [v1.0.0 release](https://github.com/IboTheSecond/hartii-quaiminer/releases/tag/v1.0.0) provides Windows and Linux amd64 binaries. Verify the download against `SHA256SUMS.txt`. For Apple Silicon, use the build instructions below with the current `main` branch. The v1.0.0 tag predates the arm64 build fix.
 
 ### 1. Check Cyprus-1 Desk & Wallet Pass Status
 
@@ -94,7 +94,8 @@ Pass `-no-tui` to `hartii-quaiminer lock3` if you prefer plain structured log ou
 Requires **Go `1.26+` (`1.27.5` recommended)** and a C compiler (`gcc` / `clang` / MinGW-w64 on Windows for `CGO_ENABLED=1` `secp256k1` bindings):
 
 ```bash
-CGO_ENABLED=1 go test -count=1 ./internal/... ./cmd/quai-public-miner
+go mod verify
+CGO_ENABLED=1 go test -mod=readonly -count=1 ./crypto/blake2b ./internal/... ./cmd/quai-public-miner
 CGO_ENABLED=1 go test -count=1 ./core -run "TestEncodeAndVerifyLock3HeaderData|TestF01"
 CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags="-s -w" -o hartii-quaiminer ./cmd/quai-public-miner
 ```
