@@ -39,7 +39,7 @@ var (
 	addressText = regexp.MustCompile(`^0x[0-9a-fA-F]{40}$`)
 )
 
-const version = "v1.0.0-hartii"
+const version = "v1.1.0-hartii"
 
 type miningBackend struct {
 	dashboard     *atomic.Pointer[liveFrontier]
@@ -120,7 +120,7 @@ func (b *miningBackend) GetPendingHeaderForAttributedSubmission(pow types.PowID,
 	effectiveLock := lock
 	if b.lock3 != nil {
 		effectiveLock = b.lock3.EffectiveLock(lock)
-		// Run RPC pass/EOA authorization outside backend.mu so network I/O never holds frontier lock.
+		// Run the RPC wallet check outside backend.mu so network I/O never holds frontier lock.
 		if err := b.lock3.AuthorizeWorker(payout, now); err != nil {
 			return nil, nil, nil, err
 		}
@@ -435,7 +435,7 @@ func main() {
 	}
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Hartii Nodeless Lock-3 Quai Miner "+version+" (built on quai-public-miner / go-quai v0.57.1)")
-		fmt.Fprintln(flag.CommandLine.Output(), "Hartii commands: lock3 [-sha 127.0.0.1:3333] [-scrypt ...] [-kawpow ...], check-pass [-miner 0x00...], tui-preview")
+		fmt.Fprintln(flag.CommandLine.Output(), "Hartii commands: lock3 [-sha 127.0.0.1:3333] [-scrypt ...] [-kawpow ...], check [-miner 0x00...], tui-preview")
 		fmt.Fprintln(flag.CommandLine.Output(), "Managed Linux commands: start [--foreground] [manual anchor flags], stop, status, logs [--follow], dashboard")
 		fmt.Fprintln(flag.CommandLine.Output(), "Raw foreground/discovery flags:")
 		flag.PrintDefaults()

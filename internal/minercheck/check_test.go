@@ -1,4 +1,4 @@
-package passcheck
+package minercheck
 
 import (
 	"context"
@@ -15,14 +15,11 @@ import (
 
 type fakeRPC struct {
 	deskCode    string
-	planCode    string
 	minerCode   string
 	chainID     string
 	head        string
 	salesPaused bool
 	bidCount    uint64
-	active      bool
-	paidUntil   uint64
 	failNext    bool
 	calls       int
 }
@@ -62,8 +59,6 @@ func (f *fakeRPC) Read(_ context.Context, method string, params ...any) (json.Ra
 		switch strings.ToLower(addr) {
 		case strings.ToLower(DefaultUnlockDesk):
 			return reply(f.deskCode)
-		case strings.ToLower(DefaultPlanAddress):
-			return reply(f.planCode)
 		default:
 			return reply(f.minerCode)
 		}
@@ -89,10 +84,6 @@ func (f *fakeRPC) Read(_ context.Context, method string, params ...any) (json.Ra
 				fmt.Sprintf("%064x", 2000) +
 				recip
 			return reply(out)
-		case strings.HasPrefix(data, selIsActive):
-			return reply(abiWordBool(f.active))
-		case strings.HasPrefix(data, selPaidUntil):
-			return reply(abiWordUint(f.paidUntil))
 		}
 	}
 	return nil, fmt.Errorf("unhandled %s", method)
@@ -101,9 +92,6 @@ func (f *fakeRPC) Read(_ context.Context, method string, params ...any) (json.Ra
 func TestAddressValidation(t *testing.T) {
 	if _, err := ParseCyprus1QuaiAddress(DefaultUnlockDesk); err != nil {
 		t.Fatalf("valid Cyprus-1 Desk rejected: %v", err)
-	}
-	if _, err := ParseCyprus1QuaiAddress(DefaultPlanAddress); err != nil {
-		t.Fatalf("valid Cyprus-1 Plan rejected: %v", err)
 	}
 	// Qi ledger rejected
 	if _, err := ParseCyprus1QuaiAddress("0x0080000000000000000000000000000000000001"); err == nil {
@@ -123,23 +111,18 @@ func TestAddressValidation(t *testing.T) {
 	}
 }
 
-func TestDeskAndSubscriptionPassGate(t *testing.T) {
+func TestDeskAndMinerWalletGate(t *testing.T) {
 	deskCode, deskHash := makeCodeAndHash("desk")
-	planCode, planHash := makeCodeAndHash("plan")
 	now := time.Unix(1_798_000_000, 0).UTC()
 	rpc := &fakeRPC{
 		deskCode:  deskCode,
-		planCode:  planCode,
 		minerCode: "0x",
 		chainID:   "0x9",
 		head:      "0xb32000", // 11,739,136
 		bidCount:  2,
-		active:    false,
-		paidUntil: 0,
 	}
 	cfg := DefaultConfig()
 	cfg.DeskCodeHash = deskHash
-	cfg.PlanCodeHash = planHash
 
 	v, err := NewVerifierWithReader(rpc, cfg)
 	if err != nil {
@@ -162,33 +145,52 @@ func TestDeskAndSubscriptionPassGate(t *testing.T) {
 		t.Fatalf("CheckDesk did not honor TTL cache: %d -> %d", callsAfterFirst, rpc.calls)
 	}
 
-	// 2. Unsubscribed miner fails closed with actionable 100 QUAI / 30d URL
+	// 2. Any plain wallet may mine. No payment or subscription is read.
 	miner, err := ParseCyprus1QuaiAddress("0x0047AA92E8eC858e848d3fC789DDA376536f2d29")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.CheckMinerPass(context.Background(), miner, now); err == nil || !strings.Contains(err.Error(), "100 QUAI / 30d") {
-		t.Fatalf("expected unpaid miner to fail closed with subscription message, got: %v", err)
+	callsBefore := rpc.calls
+	if _, err := v.CheckMiner(context.Background(), miner, now); err != nil {
+		t.Fatalf("plain wallet was rejected: %v", err)
+	}
+	if got := rpc.calls - callsBefore; got != 1 {
+		t.Fatalf("expected one wallet code read, got %d calls", got)
 	}
 
-	// 3. Active subscriber passes and survives transient 429 during paid window
-	rpc.active = true
-	rpc.paidUntil = uint64(now.Add(30 * 24 * time.Hour).Unix())
-	pass, err := v.CheckMinerPass(context.Background(), miner, now)
-	if err != nil || !pass.Active || pass.Remaining(now) < 29*24*time.Hour {
-		t.Fatalf("expected active subscriber to pass: %+v err=%v", pass, err)
-	}
-
+	// 3. A verified wallet survives a short RPC failure, but not beyond the grace window
 	rpc.failNext = true
-	if _, err := v.CheckMinerPass(context.Background(), miner, now.Add(4*time.Minute)); err != nil {
-		t.Fatalf("active subscriber should survive transient RPC 429 within grace window: %v", err)
+	if _, err := v.CheckMiner(context.Background(), miner, now.Add(4*time.Minute)); err != nil {
+		t.Fatalf("verified wallet should survive a transient RPC failure: %v", err)
+	}
+	if _, err := v.CheckMiner(context.Background(), miner, now.Add(9*time.Minute)); err == nil {
+		t.Fatal("wallet was accepted beyond the grace window without a successful read")
+	}
+	unknown, err := ParseCyprus1QuaiAddress("0x0056Df2a04C03734dbBE42542f30EA6A5DdafEF8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.CheckMiner(context.Background(), unknown, now); err == nil {
+		t.Fatal("never-verified wallet was accepted during an RPC failure")
 	}
 
-	// 4. Contract address as miner payout is rejected even if subscribed
+	// 4. A contract, the desk and Qi addresses are rejected
 	rpc.failNext = false
 	rpc.minerCode = "0x6080604052"
 	otherMiner, _ := ParseCyprus1QuaiAddress("0x0012345678901234567890123456789012345678")
-	if _, err := v.CheckMinerPass(context.Background(), otherMiner, now); err == nil || !strings.Contains(err.Error(), "smart contract") {
+	if _, err := v.CheckMiner(context.Background(), otherMiner, now); err == nil || !strings.Contains(err.Error(), "smart contract") {
 		t.Fatalf("expected contract miner address to be rejected: %v", err)
+	}
+	// A cached wallet that gains code is dropped, with no grace.
+	if _, err := v.CheckMiner(context.Background(), miner, now.Add(4*time.Minute)); err == nil {
+		t.Fatal("cached wallet that became a contract was accepted")
+	}
+	if _, err := v.CheckMiner(context.Background(), v.deskAddr, now); err == nil {
+		t.Fatal("the desk was accepted as a payout address")
+	}
+	qi := miner
+	qi[1] = 0x80
+	if _, err := v.CheckMiner(context.Background(), qi, now); err == nil {
+		t.Fatal("Qi address was accepted")
 	}
 }

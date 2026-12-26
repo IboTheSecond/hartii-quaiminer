@@ -17,17 +17,16 @@ import (
 	"github.com/dominant-strategies/go-quai/core"
 	"github.com/dominant-strategies/go-quai/core/types"
 	"github.com/dominant-strategies/go-quai/internal/deskcheck"
-	"github.com/dominant-strategies/go-quai/internal/passcheck"
+	"github.com/dominant-strategies/go-quai/internal/minercheck"
 	"github.com/dominant-strategies/go-quai/internal/tui"
 	"golang.org/x/term"
 )
 
 type lock3Runtime struct {
-	verifier    *passcheck.Verifier
+	verifier    *minercheck.Verifier
 	desk        common.Address
 	delegate    *common.Address
 	defaultLock uint8
-	requirePass bool
 	bus         *tui.Bus
 	published   atomic.Uint64
 	deskOK      atomic.Bool
@@ -41,8 +40,6 @@ type lock3Flags struct {
 	deskCodeHash       *string
 	delegateAddr       *string
 	defaultLock        *uint
-	passAddr           *string
-	passCodeHash       *string
 	requireCoveringBid *bool
 	enableTUI          *bool
 	disableTUI         *bool
@@ -51,15 +48,13 @@ type lock3Flags struct {
 
 func registerLock3Flags(fs *flag.FlagSet) lock3Flags {
 	return lock3Flags{
-		enabled:            fs.Bool("lock3", false, "enable Hartii Lock-3 UnlockDesk v2 routing + on-chain 100 QUAI/30d pass verification"),
-		rpcURL:             fs.String("rpc", passcheck.DefaultRPC, "HTTPS Cyprus-1 JSON-RPC endpoint for UnlockDesk & SubscriptionPlan verification"),
+		enabled:            fs.Bool("lock3", false, "enable Hartii Lock-3 UnlockDesk v2 routing with on-chain desk and wallet checks"),
+		rpcURL:             fs.String("rpc", minercheck.DefaultRPC, "HTTPS Cyprus-1 JSON-RPC endpoint for UnlockDesk and wallet checks"),
 		localDevRPC:        fs.Bool("local-dev-rpc", false, "allow loopback http:// RPC for local test harnesses only"),
-		deskAddr:           fs.String("lockup-contract", passcheck.DefaultUnlockDesk, "Cyprus-1 UnlockDesk v2 contract address"),
-		deskCodeHash:       fs.String("lockup-codehash", passcheck.DefaultUnlockDeskCodeHash, "pinned UnlockDesk v2 runtime keccak256 codehash"),
+		deskAddr:           fs.String("lockup-contract", minercheck.DefaultUnlockDesk, "Cyprus-1 UnlockDesk v2 contract address"),
+		deskCodeHash:       fs.String("lockup-codehash", minercheck.DefaultUnlockDeskCodeHash, "pinned UnlockDesk v2 runtime keccak256 codehash"),
 		delegateAddr:       fs.String("lockup-delegate", "", "optional 20-byte Cyprus-1 Quai-ledger lockup delegate"),
 		defaultLock:        fs.Uint("default-lock", 3, "lockup byte (1=3m, 2=6m, 3=12m) applied to workers in -lock3 mode when worker password omits lock="),
-		passAddr:           fs.String("pass-contract", passcheck.DefaultPlanAddress, "Cyprus-1 SubscriptionPlan (100 QUAI / 30d) contract address"),
-		passCodeHash:       fs.String("pass-codehash", passcheck.DefaultPlanCodeHash, "pinned SubscriptionPlan runtime keccak256 codehash"),
 		requireCoveringBid: fs.Bool("require-covering-bid", false, "fail closed when 0 active Lock-3 standing bids cover the current epoch unlock height"),
 		enableTUI:          fs.Bool("tui", false, "render the interactive Hartii Camel Terminal UI when stdout is a TTY"),
 		disableTUI:         fs.Bool("no-tui", false, "disable interactive Hartii Camel TUI (plain structured logs)"),
@@ -72,8 +67,8 @@ func expandHartiiSubcommand(args []string) ([]string, bool, error) {
 		return args, false, nil
 	}
 	switch args[0] {
-	case "check-pass":
-		return nil, true, runCheckPassCLI(args[1:])
+	case "check", "check-pass": // check-pass is the v1.0.0 name
+		return nil, true, runCheckCLI(args[1:])
 	case "tui-preview":
 		return nil, true, runTUIPreviewCLI(args[1:])
 	case "lock3":
@@ -111,18 +106,18 @@ func expandHartiiSubcommand(args []string) ([]string, bool, error) {
 	}
 }
 
-func runCheckPassCLI(args []string) error {
-	fs := flag.NewFlagSet("check-pass", flag.ContinueOnError)
-	minerStr := fs.String("miner", "", "Cyprus-1 Quai miner payout address (0x000..0x007) to check 100 QUAI / 30d pass status")
-	rpcURL := fs.String("rpc", passcheck.DefaultRPC, "HTTPS Cyprus-1 JSON-RPC endpoint")
+func runCheckCLI(args []string) error {
+	fs := flag.NewFlagSet("check", flag.ContinueOnError)
+	minerStr := fs.String("miner", "", "Cyprus-1 Quai miner payout address (0x000..0x007) to check")
+	rpcURL := fs.String("rpc", minercheck.DefaultRPC, "HTTPS Cyprus-1 JSON-RPC endpoint")
 	localDev := fs.Bool("local-dev-rpc", false, "allow loopback http:// RPC")
 	asJSON := fs.Bool("json", false, "print machine-readable JSON output")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
-	cfg := passcheck.DefaultConfig()
-	v, err := passcheck.NewVerifier(*rpcURL, *localDev, cfg)
+	cfg := minercheck.DefaultConfig()
+	v, err := minercheck.NewVerifier(*rpcURL, *localDev, cfg)
 	if err != nil {
 		return err
 	}
@@ -146,14 +141,8 @@ func runCheckPassCLI(args []string) error {
 		BestDiscountBPS   uint16 `json:"best_discount_bps"`
 		TotalEscrowQUAI   string `json:"total_escrow_quai"`
 		CoverageWarning   string `json:"coverage_warning,omitempty"`
-		PlanAddress       string `json:"plan_address"`
-		PlanFee           string `json:"plan_fee"`
 		Miner             string `json:"miner,omitempty"`
-		PassActive        *bool  `json:"pass_active,omitempty"`
-		PaidUntilUTC      string `json:"paid_until_utc,omitempty"`
-		RemainingHours    float64 `json:"remaining_hours,omitempty"`
-		SubscribeURL      string `json:"subscribe_url"`
-		SubscribeHPAYURL  string `json:"subscribe_hpay_url"`
+		MinerOK           *bool  `json:"miner_ok,omitempty"`
 	}
 
 	weiToQuai := func(w *big.Int) string {
@@ -170,34 +159,26 @@ func runCheckPassCLI(args []string) error {
 		Head:              deskSnap.Head,
 		Epoch:             deskSnap.CurrentEpoch,
 		NextRoundedUnlock: deskSnap.NextRoundedUnlock,
-		UnlockDesk:        passcheck.DefaultUnlockDesk,
+		UnlockDesk:        minercheck.DefaultUnlockDesk,
 		CoveringLock3Bids: deskSnap.CoveringLock3Bids,
 		BestDiscountBPS:   deskSnap.BestDiscountBPS,
 		TotalEscrowQUAI:   weiToQuai(deskSnap.TotalEscrowWei),
 		CoverageWarning:   deskSnap.CoverageWarning,
-		PlanAddress:       passcheck.DefaultPlanAddress,
-		PlanFee:           "100 QUAI / 30 days (gas refunded)",
-		SubscribeURL:      passcheck.SubscribeWebURL,
-		SubscribeHPAYURL:  passcheck.SubscribeHPAYURL,
 	}
 
-	var passErr error
+	var minerErr error
 	if strings.TrimSpace(*minerStr) != "" {
-		addr, err := passcheck.ParseCyprus1QuaiAddress(*minerStr)
+		addr, err := minercheck.ParseCyprus1QuaiAddress(*minerStr)
 		if err != nil {
 			return fmt.Errorf("invalid -miner address: %w", err)
 		}
-		out.Miner = passcheck.ChecksumAddress(addr)
-		pSnap, err := v.CheckMinerPass(ctx, addr, now)
-		active := err == nil && pSnap.Active
-		out.PassActive = &active
-		if !pSnap.PaidUntil.IsZero() && pSnap.PaidUntil.Unix() > 0 {
-			out.PaidUntilUTC = pSnap.PaidUntil.Format(time.RFC3339)
-			out.RemainingHours = pSnap.Remaining(now).Hours()
-		}
+		out.Miner = minercheck.ChecksumAddress(addr)
+		_, err = v.CheckMiner(ctx, addr, now)
+		minerOK := err == nil
+		out.MinerOK = &minerOK
 		if err != nil {
 			out.OK = false
-			passErr = err
+			minerErr = err
 		}
 	}
 
@@ -205,7 +186,7 @@ func runCheckPassCLI(args []string) error {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(out)
-		return passErr
+		return minerErr
 	}
 
 	fmt.Printf("Hartii Nodeless Lock-3 Pre-Flight (%s)\n", version)
@@ -216,15 +197,12 @@ func runCheckPassCLI(args []string) error {
 	if out.CoverageWarning != "" {
 		fmt.Printf("  Liquidity Notice   : %s\n", out.CoverageWarning)
 	}
-	fmt.Printf("  Subscription Plan  : %s (%s)\n", out.PlanAddress, out.PlanFee)
-	if out.Miner != "" && out.PassActive != nil {
-		if *out.PassActive {
-			fmt.Printf("  Miner Pass Status  : ACTIVE for %s (paid until %s, %.1fh left)\n", out.Miner, out.PaidUntilUTC, out.RemainingHours)
+	if out.MinerOK != nil {
+		if *out.MinerOK {
+			fmt.Printf("  Payout Wallet      : OK, %s can mine\n", out.Miner)
 		} else {
-			fmt.Printf("  Miner Pass Status  : INACTIVE for %s\n", out.Miner)
-			fmt.Printf("  Activate Pass      : %s\n", out.SubscribeURL)
-			fmt.Printf("  Direct HPAY Link   : %s\n", out.SubscribeHPAYURL)
-			return passErr
+			fmt.Printf("  Payout Wallet      : CANNOT USE %s\n", out.Miner)
+			return minerErr
 		}
 	}
 	return nil
@@ -235,7 +213,7 @@ func runTUIPreviewCLI(args []string) error {
 	theme := fs.String("theme", "cobalt-dark", "cobalt-dark | cobalt-light | mono | no-color")
 	width := fs.Int("width", 92, "frame width")
 	ascii := fs.Bool("ascii", false, "7-bit ASCII sprites")
-	halt := fs.Bool("halt", false, "render fail-closed pass/desk halt state")
+	halt := fs.Bool("halt", false, "render fail-closed desk halt state")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -255,7 +233,7 @@ func runTUIPreviewCLI(args []string) error {
 	}
 	reason := ""
 	if *halt {
-		reason = "Nodeless Lock-3 Pass (100 QUAI / 30d) inactive — subscribe at hartiilabs.com/miner/#nodeless"
+		reason = "UnlockDesk v2 sales are paused, no new Lock-3 work is issued"
 	}
 	bus.Emit(tui.Event{Kind: tui.Snapshot, At: now, Status: st, Reason: reason})
 	var v tui.View
@@ -271,7 +249,7 @@ func initLock3Runtime(ctx context.Context, lf lock3Flags, initialPayout string) 
 	if *lf.defaultLock < 1 || *lf.defaultLock > 3 {
 		return nil, nil, errors.New("-default-lock in -lock3 mode must be 1, 2 or 3")
 	}
-	deskParsed, err := passcheck.ParseCyprus1QuaiAddress(*lf.deskAddr)
+	deskParsed, err := minercheck.ParseCyprus1QuaiAddress(*lf.deskAddr)
 	if err != nil {
 		return nil, nil, fmt.Errorf("invalid -lockup-contract: %w", err)
 	}
@@ -279,7 +257,7 @@ func initLock3Runtime(ctx context.Context, lf lock3Flags, initialPayout string) 
 
 	var delegateCommon *common.Address
 	if strings.TrimSpace(*lf.delegateAddr) != "" {
-		delParsed, err := passcheck.ParseCyprus1QuaiAddress(*lf.delegateAddr)
+		delParsed, err := minercheck.ParseCyprus1QuaiAddress(*lf.delegateAddr)
 		if err != nil {
 			return nil, nil, fmt.Errorf("invalid -lockup-delegate: %w", err)
 		}
@@ -287,15 +265,12 @@ func initLock3Runtime(ctx context.Context, lf lock3Flags, initialPayout string) 
 		delegateCommon = &d
 	}
 
-	cfg := passcheck.DefaultConfig()
+	cfg := minercheck.DefaultConfig()
 	cfg.DeskAddress = *lf.deskAddr
 	cfg.DeskCodeHash = *lf.deskCodeHash
-	cfg.PlanAddress = *lf.passAddr
-	cfg.PlanCodeHash = *lf.passCodeHash
-	cfg.RequirePass = true
 	cfg.RequireCoveringBid = *lf.requireCoveringBid
 
-	verifier, err := passcheck.NewVerifier(*lf.rpcURL, *lf.localDevRPC, cfg)
+	verifier, err := minercheck.NewVerifier(*lf.rpcURL, *lf.localDevRPC, cfg)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -313,20 +288,19 @@ func initLock3Runtime(ctx context.Context, lf lock3Flags, initialPayout string) 
 		log.Printf("Lock-3 liquidity warning: %s", snap.CoverageWarning)
 	}
 
-	// If operator supplied -payout at startup, verify their 100 QUAI / 30d pass immediately before P2P bootstrap.
+	// If operator supplied -payout at startup, verify the wallet immediately before P2P bootstrap.
 	if strings.TrimSpace(initialPayout) != "" {
-		minerAddr, err := passcheck.ParseCyprus1QuaiAddress(initialPayout)
+		minerAddr, err := minercheck.ParseCyprus1QuaiAddress(initialPayout)
 		if err != nil {
 			return nil, nil, fmt.Errorf("invalid Lock-3 -payout: %w", err)
 		}
 		pCtx, cancelP := context.WithTimeout(ctx, 10*time.Second)
-		pSnap, err := verifier.CheckMinerPass(pCtx, minerAddr, time.Now().UTC())
+		_, err = verifier.CheckMiner(pCtx, minerAddr, time.Now().UTC())
 		cancelP()
 		if err != nil {
 			return nil, nil, err
 		}
-		log.Printf("Hartii Nodeless Pass ACTIVE for %s until %s (%.1fh remaining)",
-			passcheck.ChecksumAddress(minerAddr), pSnap.PaidUntil.Format(time.RFC3339), pSnap.Remaining(time.Now().UTC()).Hours())
+		log.Printf("Lock-3 payout wallet verified: %s", minercheck.ChecksumAddress(minerAddr))
 	}
 
 	var bus *tui.Bus
@@ -340,7 +314,6 @@ func initLock3Runtime(ctx context.Context, lf lock3Flags, initialPayout string) 
 		desk:        deskCommon,
 		delegate:    delegateCommon,
 		defaultLock: uint8(*lf.defaultLock),
-		requirePass: true,
 		bus:         bus,
 	}
 	rt.deskOK.Store(true)
@@ -429,7 +402,7 @@ func (rt *lock3Runtime) AuthorizeWorker(payout common.Address, now time.Time) er
 	copy(addr[:], payout.Bytes())
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	_, err := rt.verifier.CheckMinerPass(ctx, addr, now)
+	_, err := rt.verifier.CheckMiner(ctx, addr, now)
 	if err != nil {
 		if rt.bus != nil {
 			rt.bus.Emit(tui.Event{Kind: tui.Rejected, At: now, Reason: err.Error()})

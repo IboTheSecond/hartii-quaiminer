@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.1.0 — 2026-12-26 (Free for everyone)
+
+### Changed
+- **The nodeless miner is free.** The 100 QUAI / 30 days pass is gone: the client no longer reads the `SubscriptionPlan` contract and never asks for a payment.
+- `hartii-quaiminer check -miner <0x00...>` replaces `check-pass`. The old name still works. Its JSON output now has `miner_ok` in place of the pass fields.
+- `internal/passcheck` is now `internal/minercheck`.
+
+### Kept
+- The safety checks: chain id, pinned `UnlockDesk v2` code hash, `!salesPaused()`, and a payout address that is a plain Quai-ledger wallet. A contract address is refused because the desk cannot buy from it.
+
+### Removed
+- The flags `-pass-contract` and `-pass-codehash`.
+
+### Fixed
+- macOS (`arm64`) binaries are part of the release again.
+
+
 ## v1.0.0 — 2026-12-24 (Hartii Nodeless Lock-3 Quai Miner)
 
 ### Added

@@ -42,7 +42,7 @@ jobs:
       - name: Run platform and internal tests
         env:
           CGO_ENABLED: '1'
-        run: go test -mod=readonly -count=1 ./crypto/blake2b ./internal/desktransport ./internal/deskcheck ./internal/frontiercheck ./internal/outbox ./internal/sharecheck ./internal/tui ./internal/passcheck
+        run: go test -mod=readonly -count=1 ./crypto/blake2b ./internal/desktransport ./internal/deskcheck ./internal/frontiercheck ./internal/outbox ./internal/sharecheck ./internal/tui ./internal/minercheck
       - name: Run Lock-3 regression tests
         env:
           CGO_ENABLED: '1'

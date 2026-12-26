@@ -4,21 +4,20 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dominant-strategies/go-quai/common"
-	"github.com/dominant-strategies/go-quai/internal/passcheck"
+	"github.com/dominant-strategies/go-quai/internal/minercheck"
 	"golang.org/x/crypto/sha3"
 )
 
-type stubPassRPC struct {
+type stubCheckRPC struct {
 	deskCode  string
-	planCode  string
-	active    bool
-	paidUntil uint64
+	minerCode string
 }
 
 func makeStubCode(tag string) (string, string) {
@@ -28,7 +27,7 @@ func makeStubCode(tag string) (string, string) {
 	return "0x" + hex.EncodeToString(raw), "0x" + hex.EncodeToString(h.Sum(nil))
 }
 
-func (s *stubPassRPC) Read(_ context.Context, method string, params ...any) (json.RawMessage, error) {
+func (s *stubCheckRPC) Read(_ context.Context, method string, params ...any) (json.RawMessage, error) {
 	enc := func(v string) (json.RawMessage, error) {
 		b, _ := json.Marshal(v)
 		return b, nil
@@ -41,12 +40,10 @@ func (s *stubPassRPC) Read(_ context.Context, method string, params ...any) (jso
 	case "quai_getCode":
 		a := strings.ToLower(params[0].(string))
 		switch a {
-		case strings.ToLower(passcheck.DefaultUnlockDesk):
+		case strings.ToLower(minercheck.DefaultUnlockDesk):
 			return enc(s.deskCode)
-		case strings.ToLower(passcheck.DefaultPlanAddress):
-			return enc(s.planCode)
 		default:
-			return enc("0x")
+			return enc(s.minerCode)
 		}
 	case "quai_call":
 		data := params[0].(map[string]string)["data"]
@@ -67,13 +64,6 @@ func (s *stubPassRPC) Read(_ context.Context, method string, params ...any) (jso
 				fmt.Sprintf("%064x", 1) +
 				fmt.Sprintf("%064x", 2000) +
 				recip)
-		case strings.HasPrefix(data, "0x9f8a13d7"): // isActive
-			if s.active {
-				return enc(fmt.Sprintf("0x%064x", 1))
-			}
-			return enc(fmt.Sprintf("0x%064x", 0))
-		case strings.HasPrefix(data, "0x92cff5fe"): // paidUntil
-			return enc(fmt.Sprintf("0x%064x", s.paidUntil))
 		}
 	}
 	return nil, fmt.Errorf("unexpected %s", method)
@@ -92,28 +82,23 @@ func TestExpandHartiiSubcommandLock3Preset(t *testing.T) {
 	}
 }
 
-func TestLock3RuntimeEnforces100QuaiPassAndEffectiveLock(t *testing.T) {
+func TestLock3RuntimeIsFreeAndChecksWallet(t *testing.T) {
 	deskCode, deskHash := makeStubCode("desk")
-	planCode, planHash := makeStubCode("plan")
 	now := time.Unix(1_798_000_000, 0).UTC()
-	rpc := &stubPassRPC{
+	rpc := &stubCheckRPC{
 		deskCode:  deskCode,
-		planCode:  planCode,
-		active:    false,
-		paidUntil: 0,
+		minerCode: "0x",
 	}
-	cfg := passcheck.DefaultConfig()
+	cfg := minercheck.DefaultConfig()
 	cfg.DeskCodeHash = deskHash
-	cfg.PlanCodeHash = planHash
-	v, err := passcheck.NewVerifierWithReader(rpc, cfg)
+	v, err := minercheck.NewVerifierWithReader(rpc, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rt := &lock3Runtime{
 		verifier:    v,
-		desk:        common.HexToAddress(passcheck.DefaultUnlockDesk, zone),
+		desk:        common.HexToAddress(minercheck.DefaultUnlockDesk, zone),
 		defaultLock: 3,
-		requirePass: true,
 	}
 	rt.deskOK.Store(true)
 
@@ -125,8 +110,8 @@ func TestLock3RuntimeEnforces100QuaiPassAndEffectiveLock(t *testing.T) {
 	}
 
 	miner := common.HexToAddress("0x0047AA92E8eC858e848d3fC789DDA376536f2d29", zone)
-	if err := rt.AuthorizeWorker(miner, now); err == nil || !strings.Contains(err.Error(), "100 QUAI / 30d") {
-		t.Fatalf("unsubscribed miner was permitted: %v", err)
+	if err := rt.AuthorizeWorker(miner, now); err != nil {
+		t.Fatalf("plain wallet was refused without a payment: %v", err)
 	}
 
 	qiMiner := common.HexToAddress("0x00800000000000000000000000000000000000bb", zone)
@@ -134,14 +119,24 @@ func TestLock3RuntimeEnforces100QuaiPassAndEffectiveLock(t *testing.T) {
 		t.Fatal("Qi miner address was permitted in Lock-3 mode")
 	}
 
-	rpc.active = true
-	rpc.paidUntil = uint64(now.Add(30 * 24 * time.Hour).Unix())
-	if err := rt.AuthorizeWorker(miner, now); err != nil {
-		t.Fatalf("subscribed miner rejected: %v", err)
+	rpc.minerCode = "0x6080"
+	contractMiner := common.HexToAddress("0x0056Df2a04C03734dbBE42542f30EA6A5DdafEF8", zone)
+	if err := rt.AuthorizeWorker(contractMiner, now); err == nil {
+		t.Fatal("contract payout address was permitted")
 	}
 
 	rt.deskOK.Store(false)
 	if err := rt.AuthorizeWorker(miner, now); err == nil {
 		t.Fatal("halted desk monitor permitted work")
 	}
+}
+
+func TestPaidPassFlagsAreGone(t *testing.T) {
+	fs := flag.NewFlagSet("t", flag.ContinueOnError)
+	registerLock3Flags(fs)
+	fs.VisitAll(func(f *flag.Flag) {
+		if strings.Contains(f.Name, "pass") || strings.Contains(f.Usage, "100 QUAI") {
+			t.Errorf("flag -%s still refers to a paid pass", f.Name)
+		}
+	})
 }
