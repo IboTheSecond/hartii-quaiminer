@@ -14,6 +14,10 @@
 - The flags `-pass-contract` and `-pass-codehash`.
 
 ### Fixed
+- The screen counts a share as published only after the network accepted it. It used to count shares that were refused or never sent.
+- The screen no longer shows a made-up "2 of 2" peer quorum. It shows whether the headers are verified.
+- A paused desk, a changed desk contract or a wrong chain now stops new work at the next check. Before, the grace window for failed reads could keep work going for up to 7 minutes.
+- A long list of desk bids can no longer use up the startup timeout.
 - macOS (`arm64`) binaries are part of the release again.
 
 

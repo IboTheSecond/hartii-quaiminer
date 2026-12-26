@@ -29,8 +29,6 @@ type Status struct {
 	Tip            uint64
 	TipAgeSeconds  uint64
 	QuorumOK       bool
-	QuorumPeers    uint64
-	QuorumRequired uint64
 	DeskOK         bool
 	StratumReady   bool
 	Halted         bool

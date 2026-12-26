@@ -9,14 +9,14 @@ import (
 
 	"github.com/dominant-strategies/go-quai/common"
 	"github.com/dominant-strategies/go-quai/core/types"
-	"github.com/dominant-strategies/go-quai/internal/passcheck"
+	"github.com/dominant-strategies/go-quai/internal/minercheck"
 	"github.com/dominant-strategies/go-quai/internal/sharecheck"
 	"github.com/dominant-strategies/go-quai/params"
 )
 
 func TestEncodeAndVerifyLock3HeaderData(t *testing.T) {
 	loc := common.Location{0, 0}
-	desk := common.HexToAddress(passcheck.DefaultUnlockDesk, loc)
+	desk := common.HexToAddress(minercheck.DefaultUnlockDesk, loc)
 	miner := common.HexToAddress("0x0047AA92E8eC858e848d3fC789DDA376536f2d29", loc)
 	delegate := common.HexToAddress("0x0056dF2A04C03734dBBe42542F30eA6A5dDAfEf8", loc)
 	qiAddr := common.HexToAddress("0x00800000000000000000000000000000000000bb", loc)

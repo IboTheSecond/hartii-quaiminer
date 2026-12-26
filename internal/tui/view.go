@@ -112,7 +112,10 @@ func (v *View) Frame(data Telemetry, options Options, now time.Time) []string {
 	} else if status.DeskOK {
 		health = "DESK / verified"
 	}
-	quorum := fmt.Sprintf("QUORUM / %d of %d", status.QuorumPeers, status.QuorumRequired)
+	headers := "HEADERS / waiting"
+	if status.QuorumOK {
+		headers = "HEADERS / verified"
+	}
 	tip := fmt.Sprintf("TIP / %d (%ds)", status.Tip, status.TipAgeSeconds)
 	shares := fmt.Sprintf("PUBLISHED / %d", status.Published)
 	lines := []string{headline, "[" + label + "]"}
@@ -120,7 +123,7 @@ func (v *View) Frame(data Telemetry, options Options, now time.Time) []string {
 		lines = append(lines, data.HaltReason)
 	}
 	if width < 51 {
-		return fit(append(lines, tip, quorum, shares, health), width)
+		return fit(append(lines, tip, headers, shares, health), width)
 	}
 
 	compact := width < 75 || options.Compact
@@ -166,9 +169,9 @@ func (v *View) Frame(data Telemetry, options Options, now time.Time) []string {
 		listener = "STRATUM / listening"
 	}
 	if compact {
-		lines = append(lines, tip, quorum, health, listener, shares, nonces)
+		lines = append(lines, tip, headers, health, listener, shares, nonces)
 	} else {
-		lines = append(lines, columns(tip, quorum, width), columns(health, listener, width), columns(shares, nonces, width))
+		lines = append(lines, columns(tip, headers, width), columns(health, listener, width), columns(shares, nonces, width))
 	}
 	ticker := options.TickerLines
 	if ticker == 0 {

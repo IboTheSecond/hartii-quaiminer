@@ -15,6 +15,8 @@ import (
 func TestActivityAccurateAndBounded(t *testing.T) {
 	p := NewSustained()
 	p.EnableActivity()
+	var published []types.PowID
+	p.OnPublished = func(lane types.PowID) { published = append(published, lane) }
 	for i, lane := range []types.PowID{types.SHA_BCH, types.Scrypt, types.Kawpow} {
 		id := common.Hash{byte(i + 1)}
 		key := fmt.Sprint(i)
@@ -31,6 +33,9 @@ func TestActivityAccurateAndBounded(t *testing.T) {
 			}
 			return nil
 		})
+	}
+	if len(published) != 1 || published[0] != types.SHA_BCH {
+		t.Fatalf("only the accepted share may be reported, got %v", published)
 	}
 	totals, events, workers, _ := p.DashboardSnapshot([]string{"0", "1", "2"})
 	if len(events) != 3 || events[2].Outcome != "published" || events[1].Outcome != "withheld" || events[0].Outcome != "publish error" {

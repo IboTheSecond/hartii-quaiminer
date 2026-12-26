@@ -42,6 +42,7 @@ type Config struct {
 	DeskAddress        string
 	DeskCodeHash       string
 	RequireCoveringBid bool
+	BidScanBudget      time.Duration
 	DeskTTL            time.Duration
 	MinerTTL           time.Duration
 	TransientGrace     time.Duration
@@ -110,6 +111,9 @@ func NewVerifierWithReader(r RPCReader, cfg Config) (*Verifier, error) {
 	deskHash, err := parseHash32(cfg.DeskCodeHash)
 	if err != nil {
 		return nil, fmt.Errorf("invalid UnlockDesk codehash: %w", err)
+	}
+	if cfg.BidScanBudget <= 0 {
+		cfg.BidScanBudget = 4 * time.Second
 	}
 	if cfg.DeskTTL <= 0 {
 		cfg.DeskTTL = 2 * time.Minute
@@ -268,8 +272,11 @@ func (v *Verifier) verifyImmutableCodes(ctx context.Context, now time.Time) erro
 		return fmt.Errorf("read quai_chainId: %w", err)
 	}
 	chainID, err := deskcheck.DecodeQuantityUint64(chainHex)
-	if err != nil || chainID != 9 {
-		return fmt.Errorf("unexpected chainId %d (require Cyprus-1 chainId 9)", chainID)
+	if err != nil {
+		return fmt.Errorf("decode quai_chainId: %w", err)
+	}
+	if chainID != 9 {
+		return refuse(fmt.Sprintf("unexpected chainId %d, require Cyprus-1 chainId 9", chainID))
 	}
 
 	deskCode, err := v.readString(ctx, "quai_getCode", ChecksumAddress(v.deskAddr), "latest")
@@ -278,7 +285,7 @@ func (v *Verifier) verifyImmutableCodes(ctx context.Context, now time.Time) erro
 	}
 	gotDeskHash, _, err := keccakCodeHash(deskCode)
 	if err != nil || gotDeskHash != v.deskHash {
-		return errors.New("UnlockDesk runtime codehash mismatch or missing contract (fail-closed to prevent coinbase burn)")
+		return refuse("UnlockDesk runtime codehash mismatch or missing contract, fail-closed to prevent coinbase burn")
 	}
 
 	v.mu.Lock()
@@ -286,6 +293,12 @@ func (v *Verifier) verifyImmutableCodes(ctx context.Context, now time.Time) erro
 	v.mu.Unlock()
 	return nil
 }
+
+// errRefused marks an answer from the chain that must stop work at once (paused desk,
+// wrong chain, changed code). Only a failed read may use the grace window.
+var errRefused = errors.New("refused by on-chain state")
+
+func refuse(message string) error { return fmt.Errorf("%s (%w)", message, errRefused) }
 
 // CheckDesk verifies Cyprus-1 chainId, UnlockDesk v2 runtime codehash, precompile kick-in height,
 // salesPaused() == false, and scans newest bids downward with rounded unlock height.
@@ -299,6 +312,12 @@ func (v *Verifier) CheckDesk(ctx context.Context, now time.Time) (DeskSnapshot, 
 
 	snap, err := v.refreshDesk(ctx, now)
 	if err != nil {
+		if errors.Is(err, errRefused) {
+			v.mu.Lock()
+			v.deskSnap = nil
+			v.mu.Unlock()
+			return DeskSnapshot{}, err
+		}
 		// Bounded transient-RPC grace ONLY after an initial verified non-paused check.
 		if cached != nil && !cached.SalesPaused && now.Sub(cached.CheckedAt) < v.cfg.DeskTTL+v.cfg.TransientGrace {
 			return *cached, nil
@@ -334,7 +353,7 @@ func (v *Verifier) refreshDesk(ctx context.Context, now time.Time) (DeskSnapshot
 		return DeskSnapshot{}, err
 	}
 	if paused {
-		return DeskSnapshot{}, errors.New("UnlockDesk salesPaused() is true — halting Lock-3 job issuance")
+		return DeskSnapshot{}, refuse("UnlockDesk salesPaused() is true, halting Lock-3 job issuance")
 	}
 
 	bidCountHex, err := v.ethCall(ctx, v.deskAddr, selBidCount)
@@ -370,7 +389,12 @@ func (v *Verifier) refreshDesk(ctx context.Context, now time.Time) (DeskSnapshot
 	coveringEscrow := new(big.Int)
 	const maxScan uint64 = 64
 	scanned := uint64(0)
+	scanStart := time.Now()
 	for id := bidCount; id > 0 && scanned < maxScan; id-- {
+		// Bids are only information here, so a long list must not eat the startup timeout.
+		if !v.cfg.RequireCoveringBid && time.Since(scanStart) > v.cfg.BidScanBudget {
+			break
+		}
 		scanned++
 		bidHex, err := v.ethCall(ctx, v.deskAddr, selBid+padUintArg(id))
 		if err != nil {
@@ -393,7 +417,7 @@ func (v *Verifier) refreshDesk(ctx context.Context, now time.Time) (DeskSnapshot
 	if covering == 0 {
 		warn = fmt.Sprintf("0 active Lock-3 bids cover rounded unlock height %d (epoch %d); tranches can still be held to maturity", needUnlock, unlockEst.Earliest.Epoch)
 		if v.cfg.RequireCoveringBid {
-			return DeskSnapshot{}, errors.New("require-covering-bid: " + warn)
+			return DeskSnapshot{}, refuse("require-covering-bid: " + warn)
 		}
 	}
 
@@ -433,8 +457,8 @@ func (v *Verifier) CheckMiner(ctx context.Context, miner deskcheck.Address, now 
 
 	isContract, err := v.minerIsContract(ctx, miner, now)
 	if err != nil {
-		// Transient RPC grace ONLY for a wallet that was already verified.
-		if ok && !now.Before(cached.CheckedAt) && now.Sub(cached.CheckedAt) < v.cfg.MinerTTL+v.cfg.TransientGrace {
+		// Transient RPC grace ONLY for a failed read, and only for a wallet that was already verified.
+		if !errors.Is(err, errRefused) && ok && !now.Before(cached.CheckedAt) && now.Sub(cached.CheckedAt) < v.cfg.MinerTTL+v.cfg.TransientGrace {
 			return cached, nil
 		}
 		return MinerSnapshot{}, err

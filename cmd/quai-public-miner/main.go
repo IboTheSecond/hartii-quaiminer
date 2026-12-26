@@ -268,7 +268,6 @@ func (b *miningBackend) receiveAttributed(work *types.WorkObject, attribution st
 		if exists, _ := b.prepared.ContainsOrAdd(key, nil); exists {
 			return errors.New("duplicate ordinary workshare proof")
 		}
-		b.lock3.EmitShare(tui.Published, work.AuxPow().PowID().String())
 		topic, _ := pubsubManager.NewTopic(genesis, zone, &types.WorkObjectShareView{})
 		log.Printf("ordinary workshare qualified topic=%s hash=%s proof=%s bytes=%d",
 			topic, work.Hash(), key, len(wire))
@@ -571,6 +570,9 @@ func run() error {
 	defer window.Close()
 	workshares, _ := lru.New[common.Hash, []byte](16)
 	backend := &miningBackend{now: time.Now, window: window, templates: make(map[types.PowID]*types.AuxTemplate), prepared: workshares, pilot: pilot, timing: &frontierTiming{}, lock3: lock3RT}
+	if pilot != nil {
+		pilot.OnPublished = func(lane types.PowID) { lock3RT.EmitShare(tui.Published, lane.String()) }
+	}
 	var options []libp2p.Option
 	if *identityFile != "" {
 		key, err := loadPeerIdentity(*identityFile)

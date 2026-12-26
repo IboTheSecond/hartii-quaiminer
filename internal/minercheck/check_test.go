@@ -194,3 +194,31 @@ func TestDeskAndMinerWalletGate(t *testing.T) {
 		t.Fatal("Qi address was accepted")
 	}
 }
+
+func TestPausedDeskStopsAtOnce(t *testing.T) {
+	deskCode, deskHash := makeCodeAndHash("desk")
+	rpc := &fakeRPC{chainID: "0x9", head: "0xb338c8", deskCode: deskCode, minerCode: "0x", bidCount: 1}
+	cfg := DefaultConfig()
+	cfg.DeskCodeHash = deskHash
+	v, err := NewVerifierWithReader(rpc, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if _, err := v.CheckDesk(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	later := now.Add(cfg.DeskTTL + time.Second)
+	rpc.failNext = true
+	if _, err := v.CheckDesk(context.Background(), later); err != nil {
+		t.Fatalf("a failed read should use the grace window: %v", err)
+	}
+	rpc.failNext, rpc.salesPaused = false, true
+	if _, err := v.CheckDesk(context.Background(), later); err == nil {
+		t.Fatal("a paused desk kept handing out work during the grace window")
+	}
+	rpc.failNext = true
+	if _, err := v.CheckDesk(context.Background(), later); err == nil {
+		t.Fatal("a failed read revived the snapshot from before the pause")
+	}
+}

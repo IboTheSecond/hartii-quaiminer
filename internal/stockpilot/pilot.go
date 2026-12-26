@@ -54,6 +54,10 @@ type laneState struct {
 }
 
 type Pilot struct {
+	// OnPublished, when set before Run, is called after the network accepted a share.
+	// It runs under the pilot lock, so it must not block or call back into Pilot.
+	OnPublished func(types.PowID)
+
 	activity  *activityHistory
 	mu        sync.Mutex
 	lanes     map[types.PowID]*laneState
@@ -175,6 +179,9 @@ func (p *Pilot) process(ctx context.Context, c Candidate, guard func(Candidate, 
 		if err == nil {
 			state.Published++
 			p.finishActivity(c, "published")
+			if p.OnPublished != nil {
+				p.OnPublished(c.Lane)
+			}
 		} else {
 			state.PublishError++
 			p.finishActivity(c, "publish error")
