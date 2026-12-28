@@ -60,13 +60,16 @@ the frontier from exact network evidence. This is a fresh bounded
 bootstrap, not a proof of historical continuity across an arbitrary
 offline gap.
 
-Before entering the follower, the client durably records a review-required
+Before the first work can be handed to mining hardware, and at terminal or
+competing frontier evidence at any time, the client durably records a review-required
 marker in the checkpoint directory. A crash, terminal recovery error or
 unresolved shutdown leaves that marker. A settled graceful stop removes
 it. Automatic startup refuses while it exists. Preserve all evidence,
 use a fresh manually reviewed anchor, and complete a settled graceful
 run; do not delete the marker to bypass recovery. Automatic retry loops
-are not provided.
+are not provided. A start that fails before any work (port taken, no peers, no
+new block) leaves no marker. An exclusive lock on `miner.lock` in the folder
+keeps a second miner out while one is running; the system drops it at a crash.
 
 For missing evidence, check synchronized system time, P2P reachability,
 and log messages, then explicitly retry. For competing or unrepresentable

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (patch after v1.1.0)
+
+### Fixed
+- **The documented start command did not work since v1.0.0.** `lock3` turned on `-auto-anchor` without a checkpoint folder, so it stopped with "automatic anchor requires a private checkpoint directory". The miner now makes a private folder in your user config folder and prints its path. `-checkpoint-dir` still chooses another one.
+- A taken Stratum port is reported at once, before the miner touches the network.
+- A start that fails before any work (port in use, no peers, no new block) no longer leaves the marker that blocks the next automatic start.
+
+### Changed
+- One checkpoint folder serves one running miner: a second one is refused and told how to use its own.
+- The "did not stop cleanly" message now says what to do.
+
 ## v1.1.0 — 2026-12-26 (Free for everyone)
 
 ### Changed

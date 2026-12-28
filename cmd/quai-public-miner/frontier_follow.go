@@ -425,6 +425,9 @@ func (p *publicPeers) followFrontiers(ctx context.Context, f *publicFrontier, ba
 		}
 		backend.observeDashboard(f, heads, len(observations))
 		backend.setFrontierReady(ready, phase)
+		if backend.boundary != nil && backend.boundary.err != nil {
+			return fmt.Errorf("record recovery boundary: %w", backend.boundary.err)
+		}
 		if ready != lastReady || heads[2] != before {
 			log.Printf("public mining height=%d unresolved=%d issuance_ready=%t pilot_enabled=%t",
 				backend.window.Head().NumberU64(2), len(observations), ready, backend.pilot != nil && backend.pilot.Enabled())
