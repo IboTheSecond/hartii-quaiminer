@@ -1,4 +1,4 @@
-# Hartii Nodeless Lock-3 Quai Miner (`hartii-quaiminer v1.1.0`)
+# Hartii Nodeless Lock-3 Quai Miner (`hartii-quaiminer v1.1.1`)
 
 **Zero-node Quai Cyprus-1 Lock-3 P2P workshare client** with embedded Stratum (`:3333` SHA-256, `:3334` Scrypt, `:3335` KawPoW), a fail-closed **`UnlockDesk v2`** check, and the **Hartii Camel TUI**.
 
@@ -24,7 +24,7 @@ Standard public Quai RPC (`quai_getBlockTemplate`) only builds unlocked (`lock =
 
 ## Check & Start Mining
 
-The [v1.1.0 release](https://github.com/IboTheSecond/hartii-quaiminer/releases/tag/v1.1.0) has binaries for Windows and Linux (`amd64`) and macOS (`arm64`). Verify the download against `SHA256SUMS.txt`.
+The [v1.1.1 release](https://github.com/IboTheSecond/hartii-quaiminer/releases/tag/v1.1.1) has binaries for Windows and Linux (`amd64`) and macOS (`arm64`). Verify the download against `SHA256SUMS.txt`.
 
 ### 1. Check the Desk and Your Wallet
 

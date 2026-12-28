@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (patch after v1.1.0)
+## v1.1.1 — 2026-12-28 (The start command works)
 
 ### Fixed
 - **The documented start command did not work since v1.0.0.** `lock3` turned on `-auto-anchor` without a checkpoint folder, so it stopped with "automatic anchor requires a private checkpoint directory". The miner now makes a private folder in your user config folder and prints its path. `-checkpoint-dir` still chooses another one.
