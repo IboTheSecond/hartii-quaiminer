@@ -50,6 +50,8 @@ hartii-quaiminer lock3 -kawpow 127.0.0.1:3335
 hartii-quaiminer lock3 -sha 192.168.1.50:3333
 ```
 
+To serve several kinds of hardware, give one command several flags (`lock3 -sha ... -scrypt ...`). The miner keeps its safety checkpoint in a private folder in your user config folder (Windows `%AppData%\hartii-quaiminer\checkpoint`, Linux `~/.config/hartii-quaiminer/checkpoint`, macOS `~/Library/Application Support/hartii-quaiminer/checkpoint`) and prints the path at start; `-checkpoint-dir` chooses another one. Stop it with Ctrl+C. If it did not stop cleanly, the next start refuses to pick a new anchor on its own and prints what to do.
+
 Point your ASIC or GPU Stratum worker at `stratum+tcp://<HOST>:3333` (or `:3334` / `:3335`) with username:
 
 ```text

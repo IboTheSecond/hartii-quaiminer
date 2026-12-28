@@ -446,7 +446,7 @@ func main() {
 
 func run() error {
 	started := time.Now()
-	checkpoint := flag.String("checkpoint-dir", "", "existing private directory for bounded verified-window evidence")
+	checkpoint := flag.String("checkpoint-dir", "", "private directory for bounded verified-window evidence; must exist (default with -auto-anchor: made in your user config folder)")
 	autoAnchor := flag.Bool("auto-anchor", false, "select a fresh independently verified compatible network anchor (bounded trust; no external checkpoint)")
 	height := flag.Uint64("prime-knot-zone-height", 0, "Zone height of the explicitly reviewed Prime coincidence")
 	hash := flag.String("prime-knot-hash", "", "exact reviewed recent Prime coincidence hash")
@@ -470,6 +470,14 @@ func run() error {
 	if *showVersion {
 		fmt.Println(version)
 		return nil
+	}
+	dir, err := autoCheckpointDir(*checkpoint, *autoAnchor && *discoveryDir == "", os.UserConfigDir)
+	if err != nil {
+		return err
+	}
+	if dir != *checkpoint {
+		*checkpoint = dir
+		log.Printf("safety checkpoint folder: %s", dir)
 	}
 	peerConfig, err := peerFlags.prepare(*checkpoint, *discoveryDir, *identityFile, time.Now())
 	if err != nil {
@@ -516,7 +524,7 @@ func run() error {
 	if *checkpoint != "" {
 		info, err := os.Lstat(*checkpoint)
 		if err != nil || !isPrivateDirMode(info.Mode()) {
-			return errors.New("checkpoint directory must exist and be private")
+			return fmt.Errorf("checkpoint directory %s must exist and be private; %s", *checkpoint, checkpointHint)
 		}
 	}
 	var floor uint64

@@ -51,7 +51,10 @@ func checkAutomaticRecovery(dir string) error {
 	}
 	_, err := os.Lstat(filepath.Join(dir, reviewRequiredFile))
 	if err == nil {
-		return errors.New("reviewed frontier required: previous run did not settle cleanly; preserve evidence and use explicit manual anchor")
+		return fmt.Errorf("reviewed frontier required: a miner using \"%[1]s\" is still running or did not stop cleanly, so it will not pick a new anchor by itself. "+
+			"If another miner is running on this computer, give this one its own folder with -checkpoint-dir <folder>, or serve all lanes from one command. "+
+			"Otherwise keep the folder and start once from a block you checked: run `hartii-quaiminer -discover-anchor <empty private folder>`, "+
+			"check the Prime block it proposes, then run your command again with -checkpoint-dir \"%[1]s\" -prime-knot-hash <hash> -prime-knot-zone-height <height> and stop it with Ctrl+C", dir)
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return err

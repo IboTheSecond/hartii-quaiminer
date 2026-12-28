@@ -121,11 +121,16 @@ func TestAutomaticCLIValidation(t *testing.T) {
 	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
+	config := t.TempDir() // never the real user config folder
+	t.Setenv("APPDATA", config)
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("HOME", config)
 	for _, tc := range []struct {
 		flags []string
 		want  string
 	}{
-		{[]string{"-auto-anchor"}, "private checkpoint"},
+		{[]string{"-auto-anchor"}, "at least one explicit Stratum"}, // the folder is made
+		{[]string{"-auto-anchor", "-checkpoint-dir", dir + "-missing"}, "must exist and be private"},
 		{[]string{"-auto-anchor", "-prime-knot-zone-height", "100"}, "mutually exclusive"},
 		{[]string{"-auto-anchor", "-discover-anchor", dir}, "mutually exclusive"},
 		{[]string{"-auto-anchor", "-checkpoint-dir", dir}, "at least one explicit Stratum"},
