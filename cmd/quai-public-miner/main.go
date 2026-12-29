@@ -39,13 +39,14 @@ var (
 	addressText = regexp.MustCompile(`^0x[0-9a-fA-F]{40}$`)
 )
 
-const version = "v1.1.0-hartii"
+const version = "v1.1.1-hartii"
 
 type miningBackend struct {
 	dashboard     *atomic.Pointer[liveFrontier]
 	mu            sync.RWMutex
 	now           func() time.Time
 	window        *core.PublicMiningWindow
+	boundary      *recoveryBoundary
 	ready         bool
 	timing        *frontierTiming
 	frontierPhase atomic.Uint32 // Observational only.
@@ -376,6 +377,10 @@ func (b *miningBackend) setReady(ready bool) {
 }
 
 func (b *miningBackend) setFrontierReady(ready bool, phase frontierPhase) {
+	// The one way to offer work: the marker is on disk first, or nothing is offered.
+	if ready && b.boundary != nil && b.boundary.arm() != nil {
+		ready, phase = false, frontierUnresolved
+	}
 	b.lockFrontier()
 	defer b.mu.Unlock()
 	switch {
@@ -446,7 +451,7 @@ func main() {
 
 func run() error {
 	started := time.Now()
-	checkpoint := flag.String("checkpoint-dir", "", "existing private directory for bounded verified-window evidence")
+	checkpoint := flag.String("checkpoint-dir", "", "private directory for bounded verified-window evidence; must exist (default with -auto-anchor: made in your user config folder)")
 	autoAnchor := flag.Bool("auto-anchor", false, "select a fresh independently verified compatible network anchor (bounded trust; no external checkpoint)")
 	height := flag.Uint64("prime-knot-zone-height", 0, "Zone height of the explicitly reviewed Prime coincidence")
 	hash := flag.String("prime-knot-hash", "", "exact reviewed recent Prime coincidence hash")
@@ -470,6 +475,14 @@ func run() error {
 	if *showVersion {
 		fmt.Println(version)
 		return nil
+	}
+	dir, err := autoCheckpointDir(*checkpoint, *autoAnchor && *discoveryDir == "", os.UserConfigDir)
+	if err != nil {
+		return err
+	}
+	if dir != *checkpoint {
+		*checkpoint = dir
+		log.Printf("safety checkpoint folder: %s", dir)
 	}
 	peerConfig, err := peerFlags.prepare(*checkpoint, *discoveryDir, *identityFile, time.Now())
 	if err != nil {
@@ -516,8 +529,15 @@ func run() error {
 	if *checkpoint != "" {
 		info, err := os.Lstat(*checkpoint)
 		if err != nil || !isPrivateDirMode(info.Mode()) {
-			return errors.New("checkpoint directory must exist and be private")
+			return fmt.Errorf("checkpoint directory %s must exist and be private; %s", *checkpoint, checkpointHint)
 		}
+	}
+	if *checkpoint != "" {
+		unlock, err := lockCheckpoint(*checkpoint)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
 	var floor uint64
 	if *autoAnchor {
@@ -557,6 +577,9 @@ func run() error {
 			return fmt.Errorf("management listener %q must use explicit loopback IP", endpoint)
 		}
 	}
+	if err := checkListeners([][2]string{{"-sha", *sha}, {"-scrypt", *scrypt}, {"-kawpow", *kawpow}}); err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancelPublic := context.WithCancel(ctx)
@@ -583,7 +606,7 @@ func run() error {
 	}
 	public, err := openPublicPeers(ctx, peerConfig, options...)
 	if err != nil {
-		return err
+		return notStarted(err)
 	}
 	defer public.close()
 	go public.readTemplates(ctx, backend)
@@ -607,9 +630,12 @@ func run() error {
 	if err != nil {
 		var review *reviewedFrontierError
 		if *autoAnchor && (errors.As(err, &review) || hardFrontierLimit(err) || errors.Is(err, errFrontierDepth)) {
-			err = errors.Join(err, recordReviewRequired(*checkpoint))
+			return errors.Join(err, recordReviewRequired(*checkpoint))
 		}
-		return err
+		if ctx.Err() != nil {
+			return nil
+		}
+		return notStarted(err)
 	}
 	if err := frontier.selectWindow(window); err != nil {
 		return err
@@ -683,18 +709,9 @@ func run() error {
 		}
 		return saveFrontierCheckpoint(*checkpoint, anchor, *height, window.Headers(), frontier)
 	}
-	if err := recordReviewRequired(*checkpoint); err != nil {
-		return fmt.Errorf("record recovery boundary: %w", err)
-	}
+	backend.boundary = &recoveryBoundary{dir: *checkpoint}
 	err = public.followFrontiers(ctx, frontier, backend, checkpointVerified, server.Start, public.blocks.Next)
-	if err != nil {
-		return err
-	}
-	phase := frontierPhase(backend.frontierPhase.Load())
-	if phase == frontierUnresolved || phase == frontierUnresolvedCompetition || phase == frontierVerifying {
-		return errors.New("reviewed frontier required: stopped with unresolved frontier evidence")
-	}
-	return clearReviewRequired(*checkpoint)
+	return backend.boundary.settle(frontierPhase(backend.frontierPhase.Load()), err, ctx.Err() != nil)
 }
 
 func serveStratum(ctx context.Context, public *publicPeers, backend *miningBackend, config stratum.StratumConfig,

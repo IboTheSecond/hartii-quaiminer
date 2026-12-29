@@ -1,4 +1,4 @@
-# Hartii Nodeless Lock-3 Quai Miner (`hartii-quaiminer v1.1.0`)
+# Hartii Nodeless Lock-3 Quai Miner (`hartii-quaiminer v1.1.1`)
 
 **Zero-node Quai Cyprus-1 Lock-3 P2P workshare client** with embedded Stratum (`:3333` SHA-256, `:3334` Scrypt, `:3335` KawPoW), a fail-closed **`UnlockDesk v2`** check, and the **Hartii Camel TUI**.
 
@@ -24,7 +24,7 @@ Standard public Quai RPC (`quai_getBlockTemplate`) only builds unlocked (`lock =
 
 ## Check & Start Mining
 
-The [v1.1.0 release](https://github.com/IboTheSecond/hartii-quaiminer/releases/tag/v1.1.0) has binaries for Windows and Linux (`amd64`) and macOS (`arm64`). Verify the download against `SHA256SUMS.txt`.
+The [v1.1.1 release](https://github.com/IboTheSecond/hartii-quaiminer/releases/tag/v1.1.1) has binaries for Windows and Linux (`amd64`) and macOS (`arm64`). Verify the download against `SHA256SUMS.txt`.
 
 ### 1. Check the Desk and Your Wallet
 
@@ -49,6 +49,8 @@ hartii-quaiminer lock3 -kawpow 127.0.0.1:3335
 # Bind to LAN IP for local-network ASICs (firewall to trusted LAN devices only!)
 hartii-quaiminer lock3 -sha 192.168.1.50:3333
 ```
+
+To serve several kinds of hardware, give one command several flags (`lock3 -sha ... -scrypt ...`). The miner keeps its safety checkpoint in a private folder in your user config folder (Windows `%AppData%\hartii-quaiminer\checkpoint`, Linux `~/.config/hartii-quaiminer/checkpoint`, macOS `~/Library/Application Support/hartii-quaiminer/checkpoint`) and prints the path at start; `-checkpoint-dir` chooses another one. Stop it with Ctrl+C. If it did not stop cleanly, the next start refuses to pick a new anchor on its own and prints what to do. A start that fails before any work (port in use, no peers, no new block) does not block the next one. One folder serves one running miner; a second one is refused and told how to use its own.
 
 Point your ASIC or GPU Stratum worker at `stratum+tcp://<HOST>:3333` (or `:3334` / `:3335`) with username:
 

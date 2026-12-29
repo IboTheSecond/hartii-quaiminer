@@ -6,6 +6,7 @@ package main
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -42,4 +43,17 @@ func processCPUTimes() (user, sys time.Duration, ok bool) {
 		return 0, 0, false
 	}
 	return time.Duration(usage.Utime.Nano()), time.Duration(usage.Stime.Nano()), true
+}
+
+// lockFile takes an exclusive lock without waiting.
+func lockFile(dir string) (func(), error) {
+	f, err := os.OpenFile(filepath.Join(dir, checkpointLockFile), os.O_CREATE|os.O_RDWR|openPrivateFlags, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil
 }

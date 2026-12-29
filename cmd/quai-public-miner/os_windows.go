@@ -5,8 +5,11 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 const openPrivateFlags = 0
@@ -63,4 +66,18 @@ func processCPUTimes() (user, sys time.Duration, ok bool) {
 		return time.Duration(ticks * 100) // 100-ns intervals
 	}
 	return ftToDur(usr), ftToDur(kernel), true
+}
+
+// lockFile takes an exclusive lock without waiting.
+func lockFile(dir string) (func(), error) {
+	f, err := os.OpenFile(filepath.Join(dir, checkpointLockFile), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	err = windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, new(windows.Overlapped))
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil
 }

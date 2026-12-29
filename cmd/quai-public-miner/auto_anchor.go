@@ -51,7 +51,10 @@ func checkAutomaticRecovery(dir string) error {
 	}
 	_, err := os.Lstat(filepath.Join(dir, reviewRequiredFile))
 	if err == nil {
-		return errors.New("reviewed frontier required: previous run did not settle cleanly; preserve evidence and use explicit manual anchor")
+		return fmt.Errorf("reviewed frontier required: the last run that handed out work from \"%[1]s\" did not stop cleanly, so the miner will not pick a new anchor by itself. "+
+			"Keep that folder and start once from a block you checked: run `hartii-quaiminer -discover-anchor <empty private folder>`, "+
+			"check the Prime block it proposes, then run your command again with -checkpoint-dir \"%[1]s\" -prime-knot-hash <the hash it prints> -prime-knot-zone-height <the Zone number it prints>, "+
+			"wait for issuance_ready=true and stop it with Ctrl+C", dir)
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -59,8 +62,8 @@ func checkAutomaticRecovery(dir string) error {
 	return nil
 }
 
-// A durable refusal marker is installed before following the anchor. An
-// unclean exit or terminal competition must not become an automatic re-anchor.
+// A durable refusal marker is installed before work can be handed out, and at
+// terminal evidence. See recoveryBoundary.
 func recordReviewRequired(dir string) error {
 	if dir == "" {
 		return nil
